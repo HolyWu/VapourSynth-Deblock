@@ -424,6 +424,21 @@ static void VS_CC deblockCreate(const VSMap* in, VSMap* out, [[maybe_unused]] vo
         }
 
         node = vsapi->mapGetNode(ret, "clip", 0, nullptr);
+        vsapi->clearMap(args);
+        vsapi->freeMap(ret);
+
+        vsapi->mapConsumeNode(args, "clip", node, maReplace);
+        vsapi->mapConsumeNode(args, "prop_src", vsapi->mapGetNode(in, "clip", 0, nullptr), maReplace);
+
+        ret = vsapi->invoke(vsapi->getPluginByID(VSH_STD_PLUGIN_ID, core), "CopyFrameProps", args);
+        if (vsapi->mapGetError(ret)) {
+            vsapi->mapSetError(out, vsapi->mapGetError(ret));
+            vsapi->freeMap(args);
+            vsapi->freeMap(ret);
+            return;
+        }
+
+        node = vsapi->mapGetNode(ret, "clip", 0, nullptr);
         vsapi->freeMap(args);
         vsapi->freeMap(ret);
         vsapi->mapConsumeNode(out, "clip", node, maReplace);
