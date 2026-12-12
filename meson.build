@@ -2,7 +2,7 @@ project('Deblock', 'cpp',
     default_options: ['buildtype=release', 'b_lto=true', 'b_ndebug=if-release', 'cpp_std=c++20'],
     license: 'Apache-2.0 AND GPL-2.0-or-later',
     license_files: ['src/vectorclass/LICENSE', 'LICENSE'],
-    meson_version: '>=1.2.3',
+    meson_version: '>=1.6.0',
     version: '9.0',
 )
 
