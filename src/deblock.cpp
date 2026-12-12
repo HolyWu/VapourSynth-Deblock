@@ -351,6 +351,9 @@ static void VS_CC deblockCreate(const VSMap* in, VSMap* out, [[maybe_unused]] vo
 
 #ifdef DEBLOCK_X86
         const int iset = instrset_detect();
+        if (opt == 2 && iset < 6)
+            throw "opt selects an instruction set that the CPU does not support"s;
+
         if ((opt == 0 && iset >= 6) || opt == 2) {
             if (d->vi->format.bytesPerSample == 1)
                 d->filter = filterSSE4<uint8_t>;
