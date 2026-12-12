@@ -2,6 +2,7 @@
 #include <type_traits>
 
 #include "deblock.h"
+#include "vectorclass/vectorclass.h"
 
 template<typename pixel_t>
 static inline auto load(const pixel_t* srcp) noexcept {

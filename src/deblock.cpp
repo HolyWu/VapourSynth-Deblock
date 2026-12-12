@@ -32,6 +32,7 @@
 using namespace std::string_literals;
 
 #ifdef DEBLOCK_X86
+#include "vectorclass/instrset.h"
 template<typename pixel_t> extern void filterSSE4(VSFrame* dst, const DeblockData* VS_RESTRICT d, const VSAPI* vsapi) noexcept;
 #endif
 

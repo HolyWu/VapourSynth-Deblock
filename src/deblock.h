@@ -3,10 +3,6 @@
 #include <VapourSynth4.h>
 #include <VSHelper4.h>
 
-#ifdef DEBLOCK_X86
-#include "vectorclass/vectorclass.h"
-#endif
-
 struct DeblockData final {
     VSNode* node;
     const VSVideoInfo* vi;
