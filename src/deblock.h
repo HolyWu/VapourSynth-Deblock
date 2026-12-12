@@ -11,6 +11,7 @@ struct DeblockData final {
     VSNode* node;
     const VSVideoInfo* vi;
     bool process[3];
+    int width[3], height[3];
     int alpha, beta, c0, c1, peak;
     float alphaF, betaF, c0F, c1F;
     void (*filter)(VSFrame* dst, const DeblockData* VS_RESTRICT d, const VSAPI* vsapi) noexcept;

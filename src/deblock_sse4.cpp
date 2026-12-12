@@ -139,8 +139,8 @@ template<typename pixel_t>
 void filterSSE4(VSFrame* dst, const DeblockData* VS_RESTRICT d, const VSAPI* vsapi) noexcept {
     for (int plane = 0; plane < d->vi->format.numPlanes; plane++) {
         if (d->process[plane]) {
-            const int width = vsapi->getFrameWidth(dst, plane) & ~3;
-            const int height = vsapi->getFrameHeight(dst, plane) & ~3;
+            const int width = d->width[plane];
+            const int height = d->height[plane];
             if (!height)
                 continue;
 

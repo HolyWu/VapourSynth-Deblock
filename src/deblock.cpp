@@ -232,8 +232,8 @@ template<typename pixel_t>
 static void filterC(VSFrame* dst, const DeblockData* VS_RESTRICT d, const VSAPI* vsapi) noexcept {
     for (int plane = 0; plane < d->vi->format.numPlanes; plane++) {
         if (d->process[plane]) {
-            const int width = vsapi->getFrameWidth(dst, plane) & ~3;
-            const int height = vsapi->getFrameHeight(dst, plane) & ~3;
+            const int width = d->width[plane];
+            const int height = d->height[plane];
             if (!height)
                 continue;
 
@@ -373,6 +373,13 @@ static void VS_CC deblockCreate(const VSMap* in, VSMap* out, [[maybe_unused]] vo
             d->betaF = d->beta / 255.0f;
             d->c0F = d->c0 / 255.0f;
             d->c1F = 1.0f / 255.0f;
+        }
+
+        for (int plane = 0; plane < d->vi->format.numPlanes; plane++) {
+            const int ssW = plane ? d->vi->format.subSamplingW : 0;
+            const int ssH = plane ? d->vi->format.subSamplingH : 0;
+            d->width[plane] = std::min(d->vi->width >> ssW, ((d->vi->width + padWidth) >> ssW) & ~3);
+            d->height[plane] = std::min(d->vi->height >> ssH, ((d->vi->height + padHeight) >> ssH) & ~3);
         }
 
         if (padWidth || padHeight) {
