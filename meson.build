@@ -22,7 +22,7 @@ add_project_arguments(
     language: 'cpp',
 )
 
-if host_machine.cpu_family().startswith('x86')
+if host_machine.cpu_family() == 'x86_64'
     add_project_arguments('-DDEBLOCK_X86', language: 'cpp')
 
     libs += static_library('instrset_detect',
