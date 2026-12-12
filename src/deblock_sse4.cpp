@@ -1,4 +1,3 @@
-#ifdef DEBLOCK_X86
 #include <type_traits>
 
 #include "deblock.h"
@@ -170,4 +169,3 @@ void filterSSE4(VSFrame* dst, const DeblockData* VS_RESTRICT d, const VSAPI* vsa
 template void filterSSE4<uint8_t>(VSFrame* dst, const DeblockData* VS_RESTRICT d, const VSAPI* vsapi) noexcept;
 template void filterSSE4<uint16_t>(VSFrame* dst, const DeblockData* VS_RESTRICT d, const VSAPI* vsapi) noexcept;
 template void filterSSE4<float>(VSFrame* dst, const DeblockData* VS_RESTRICT d, const VSAPI* vsapi) noexcept;
-#endif
