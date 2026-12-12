@@ -24,7 +24,7 @@ jobs:
 
     - uses: pypa/cibuildwheel@v4.4.0
       env:
-        CIBW_BUILD: cp314-*
+        CIBW_BUILD: cp315-*
         CIBW_BUILD_FRONTEND: uv
       with:
         output-dir: dist
