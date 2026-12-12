@@ -167,8 +167,8 @@ static inline void deblockVerEdge(pixel_t* VS_RESTRICT dstp, const ptrdiff_t str
 
     for (int i = 0; i < 4; i++) {
         if (std::abs(dstp[0] - dstp[-1]) < alpha && std::abs(dstp[1] - dstp[0]) < beta && std::abs(dstp[-1] - dstp[-2]) < beta) {
-            const int ap = std::abs(dstp[2] - dstp[0]);
-            const int aq = std::abs(dstp[-3] - dstp[-1]);
+            const int aq = std::abs(dstp[2] - dstp[0]);
+            const int ap = std::abs(dstp[-3] - dstp[-1]);
 
             int c = c0;
             if (ap < beta)
@@ -183,9 +183,9 @@ static inline void deblockVerEdge(pixel_t* VS_RESTRICT dstp, const ptrdiff_t str
 
             dstp[0] = std::clamp(dstp[0] - delta, 0, d->peak);
             dstp[-1] = std::clamp(dstp[-1] + delta, 0, d->peak);
-            if (ap < beta)
-                dstp[1] = std::clamp(dstp[1] + deltaq1, 0, d->peak);
             if (aq < beta)
+                dstp[1] = std::clamp(dstp[1] + deltaq1, 0, d->peak);
+            if (ap < beta)
                 dstp[-2] = std::clamp(dstp[-2] + deltap1, 0, d->peak);
         }
 
@@ -202,8 +202,8 @@ inline void deblockVerEdge(float* VS_RESTRICT dstp, const ptrdiff_t stride, cons
 
     for (int i = 0; i < 4; i++) {
         if (std::abs(dstp[0] - dstp[-1]) < alpha && std::abs(dstp[1] - dstp[0]) < beta && std::abs(dstp[-1] - dstp[-2]) < beta) {
-            const float ap = std::abs(dstp[2] - dstp[0]);
-            const float aq = std::abs(dstp[-3] - dstp[-1]);
+            const float aq = std::abs(dstp[2] - dstp[0]);
+            const float ap = std::abs(dstp[-3] - dstp[-1]);
 
             float c = c0;
             if (ap < beta)
@@ -218,9 +218,9 @@ inline void deblockVerEdge(float* VS_RESTRICT dstp, const ptrdiff_t stride, cons
 
             dstp[0] -= delta;
             dstp[-1] += delta;
-            if (ap < beta)
-                dstp[1] += deltaq1;
             if (aq < beta)
+                dstp[1] += deltaq1;
+            if (ap < beta)
                 dstp[-2] += deltap1;
         }
 
