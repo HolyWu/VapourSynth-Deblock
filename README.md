@@ -11,7 +11,7 @@ Ported from AviSynth plugin http://www.avisynth.nl/users/fizick/mvtools/deblock.
 deblock.Deblock(vnode clip[, int quant=25, int aoffset=0, int boffset=0, int[] planes=[0, 1, 2], int opt=0])
 ```
 
-- clip: Clip to process. Any format with either 8-16 bit depth integer sample type or 32 bit depth float sample type is supported.
+- clip: Clip to process. 8-16 bit integer and 32 bit float with constant format and dimensions are supported.
 
 - quant: The higher the quant, the stronger the deblocking. Valid range is 0 ... 60.
 
