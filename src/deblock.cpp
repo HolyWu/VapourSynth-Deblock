@@ -362,6 +362,9 @@ static void VS_CC deblockCreate(const VSMap* in, VSMap* out, [[maybe_unused]] vo
             else
                 d->filter = filterSSE4<float>;
         }
+#else
+        if (opt == 2)
+            throw "opt selects an instruction set that the CPU does not support"s;
 #endif
 
         if (d->vi->format.sampleType == stInteger) {
