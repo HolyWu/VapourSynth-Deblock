@@ -376,14 +376,31 @@ static void VS_CC deblockCreate(const VSMap* in, VSMap* out, [[maybe_unused]] vo
         }
 
         if (padWidth || padHeight) {
+            if (d->vi->format.subSamplingW > 2 || d->vi->format.subSamplingH > 2)
+                throw "subsampling greater than 4x requires mod 8 width and height"s;
+
             VSMap* args = vsapi->createMap();
+            vsapi->mapConsumeNode(args, "clip", d->node, maReplace);
+
+            VSMap* ret = vsapi->invoke(vsapi->getPluginByID(VSH_STD_PLUGIN_ID, core), "RemoveFrameProps", args);
+            if (vsapi->mapGetError(ret)) {
+                vsapi->mapSetError(out, vsapi->mapGetError(ret));
+                vsapi->freeMap(args);
+                vsapi->freeMap(ret);
+                return;
+            }
+
+            d->node = vsapi->mapGetNode(ret, "clip", 0, nullptr);
+            vsapi->clearMap(args);
+            vsapi->freeMap(ret);
+
             vsapi->mapConsumeNode(args, "clip", d->node, maReplace);
             vsapi->mapSetInt(args, "width", d->vi->width + padWidth, maReplace);
             vsapi->mapSetInt(args, "height", d->vi->height + padHeight, maReplace);
             vsapi->mapSetFloat(args, "src_width", d->vi->width + padWidth, maReplace);
             vsapi->mapSetFloat(args, "src_height", d->vi->height + padHeight, maReplace);
 
-            VSMap* ret = vsapi->invoke(vsapi->getPluginByID(VSH_RESIZE_PLUGIN_ID, core), "Point", args);
+            ret = vsapi->invoke(vsapi->getPluginByID(VSH_RESIZE_PLUGIN_ID, core), "Point", args);
             if (vsapi->mapGetError(ret)) {
                 vsapi->mapSetError(out, vsapi->mapGetError(ret));
                 vsapi->freeMap(args);
