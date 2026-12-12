@@ -26,5 +26,5 @@ dynamic = ["license", "license-files", "version"]
 Repository = "https://github.com/HolyWu/VapourSynth-Deblock"
 Issues = "https://github.com/HolyWu/VapourSynth-Deblock/issues"
 
-[tool.meson-python.wheel]
-exclude = ["*.dll.a"]
+[tool.meson-python.args]
+install = ["--tags=runtime"]
