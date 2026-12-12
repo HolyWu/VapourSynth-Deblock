@@ -232,8 +232,11 @@ template<typename pixel_t>
 static void filterC(VSFrame* dst, const DeblockData* VS_RESTRICT d, const VSAPI* vsapi) noexcept {
     for (int plane = 0; plane < d->vi->format.numPlanes; plane++) {
         if (d->process[plane]) {
-            const int width = vsapi->getFrameWidth(dst, plane);
-            const int height = vsapi->getFrameHeight(dst, plane);
+            const int width = vsapi->getFrameWidth(dst, plane) & ~3;
+            const int height = vsapi->getFrameHeight(dst, plane) & ~3;
+            if (!height)
+                continue;
+
             const ptrdiff_t stride = vsapi->getStride(dst, plane) / sizeof(pixel_t);
             pixel_t* VS_RESTRICT dstp = reinterpret_cast<pixel_t*>(vsapi->getWritePtr(dst, plane));
 
