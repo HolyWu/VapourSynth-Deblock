@@ -10,6 +10,8 @@ libs = []
 
 py = import('python').find_installation(pure: false)
 
+sources = files('src/deblock.cpp')
+
 version = meson.project_version().split('.')
 
 add_project_arguments(
@@ -25,10 +27,7 @@ add_project_arguments(
 if host_machine.cpu_family() == 'x86_64'
     add_project_arguments('-DDEBLOCK_X86', language: 'cpp')
 
-    libs += static_library('instrset_detect',
-        files('src/vectorclass/instrset_detect.cpp'),
-        gnu_symbol_visibility: 'hidden',
-    )
+    sources += files('src/vectorclass/instrset_detect.cpp')
 
     foreach name, args : {
         'sse4': '-march=x86-64-v2',
@@ -43,7 +42,7 @@ if host_machine.cpu_family() == 'x86_64'
 endif
 
 shared_module('deblock',
-    files('src/deblock.cpp'),
+    sources,
     gnu_symbol_visibility: 'hidden',
     install: true,
     install_dir: py.get_install_dir() / 'vapoursynth/plugins',
