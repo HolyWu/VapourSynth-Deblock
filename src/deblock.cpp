@@ -20,25 +20,34 @@
     51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 */
 
-#include <cmath>
-#include <cstdlib>
-
 #include <algorithm>
-#include <string>
+#include <array>
+#include <cmath>
+#include <concepts>
+#include <cstdint>
+#include <cstdlib>
+#include <limits>
 #include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+#include <VSHelper4.h>
 
 #include "deblock.h"
 
-using namespace std::string_literals;
-
 #ifdef DEBLOCK_X86
 #include "vectorclass/instrset.h"
-template<typename pixel_t> extern void filterSSE4(VSFrame* dst, const DeblockData* VS_RESTRICT d, const VSAPI* vsapi) noexcept;
 #endif
 
-static constexpr int QUANT_MAX = 60; // generalized by Fizick (was max=51)
+using namespace std::string_literals;
 
-static constexpr int alphas[] = {
+namespace {
+
+constexpr int quantDefault = 25;
+constexpr int quantMax = 60; // generalized by Fizick (was max=51)
+
+constexpr std::array alphas{
     0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 4, 4,
@@ -52,7 +61,7 @@ static constexpr int alphas[] = {
     255, 255, 255, 255, 255, 255, 255, 255, 255 // added by Fizick
 };
 
-static constexpr int betas[] = {
+constexpr std::array betas{
     0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 2, 2,
@@ -66,7 +75,7 @@ static constexpr int betas[] = {
     19, 20, 21, 22, 23, 24, 25, 26, 27 // added by Fizick
 };
 
-static constexpr int cs[] = {
+constexpr std::array cs{
     0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0,
     0, 0, 0, 0, 0, 0,
@@ -79,407 +88,303 @@ static constexpr int cs[] = {
     19, 21, 23, 25, 27, 29, 31, 33, 35 // added by Fizick for really strong deblocking :)
 };
 
-template<typename pixel_t>
-static inline void deblockHorEdge(pixel_t* VS_RESTRICT dstp, const ptrdiff_t stride, const DeblockData* VS_RESTRICT d) noexcept {
-    const int alpha = d->alpha;
-    const int beta = d->beta;
-    const int c0 = d->c0;
-    const int c1 = d->c1;
+enum class Opt { autoDetect, c, sse42 };
 
-    const pixel_t* sp2 = dstp - 3 * stride;
-    pixel_t* VS_RESTRICT sp1 = dstp - 2 * stride;
-    pixel_t* VS_RESTRICT sp0 = dstp - stride;
-    pixel_t* VS_RESTRICT sq0 = dstp;
-    pixel_t* VS_RESTRICT sq1 = dstp + stride;
-    const pixel_t* sq2 = dstp + 2 * stride;
+using MapPtr = std::unique_ptr<VSMap, VSFree>;
+using FramePtr = std::unique_ptr<const VSFrame, VSFree>;
 
-    for (int i = 0; i < 4; i++) {
-        if (std::abs(sp0[i] - sq0[i]) < alpha && std::abs(sp1[i] - sp0[i]) < beta && std::abs(sq0[i] - sq1[i]) < beta) {
-            const int ap = std::abs(sp2[i] - sp0[i]);
-            const int aq = std::abs(sq2[i] - sq0[i]);
+template<std::unsigned_integral T>
+inline void deblockCore(T p2, T& p1, T& p0, T& q0, T& q1, T q2, const Params& params) noexcept {
+    const int alpha = params.alpha;
+    const int beta = params.beta;
+    const int c0 = params.c0;
+    const int c1 = params.c1;
 
-            int c = c0;
-            if (ap < beta)
-                c += c1;
-            if (aq < beta)
-                c += c1;
+    if (std::abs(p0 - q0) < alpha && std::abs(p1 - p0) < beta && std::abs(q0 - q1) < beta) {
+        const int ap = std::abs(p2 - p0);
+        const int aq = std::abs(q2 - q0);
 
-            const int avg = (sp0[i] + sq0[i] + 1) >> 1;
-            const int delta = std::clamp((((sq0[i] - sp0[i]) << 2) + sp1[i] - sq1[i] + 4) >> 3, -c, c);
-            const int deltap1 = std::clamp((sp2[i] + avg - (sp1[i] << 1)) >> 1, -c0, c0);
-            const int deltaq1 = std::clamp((sq2[i] + avg - (sq1[i] << 1)) >> 1, -c0, c0);
+        int c = c0;
+        if (ap < beta)
+            c += c1;
+        if (aq < beta)
+            c += c1;
 
-            sp0[i] = std::clamp(sp0[i] + delta, 0, d->peak);
-            sq0[i] = std::clamp(sq0[i] - delta, 0, d->peak);
-            if (ap < beta)
-                sp1[i] = std::clamp(sp1[i] + deltap1, 0, d->peak);
-            if (aq < beta)
-                sq1[i] = std::clamp(sq1[i] + deltaq1, 0, d->peak);
-        }
+        const int avg = (p0 + q0 + 1) >> 1;
+        const int delta = std::clamp((((q0 - p0) << 2) + p1 - q1 + 4) >> 3, -c, c);
+        const int deltap1 = std::clamp((p2 + avg - (p1 << 1)) >> 1, -c0, c0);
+        const int deltaq1 = std::clamp((q2 + avg - (q1 << 1)) >> 1, -c0, c0);
+
+        p0 = static_cast<T>(std::clamp(p0 + delta, 0, params.peak));
+        q0 = static_cast<T>(std::clamp(q0 - delta, 0, params.peak));
+        if (ap < beta)
+            p1 = static_cast<T>(std::clamp(p1 + deltap1, 0, params.peak));
+        if (aq < beta)
+            q1 = static_cast<T>(std::clamp(q1 + deltaq1, 0, params.peak));
     }
 }
 
-template<>
-inline void deblockHorEdge(float* VS_RESTRICT dstp, const ptrdiff_t stride, const DeblockData* VS_RESTRICT d) noexcept {
-    const float alpha = d->alphaF;
-    const float beta = d->betaF;
-    const float c0 = d->c0F;
-    const float c1 = d->c1F;
+inline void deblockCore(float p2, float& p1, float& p0, float& q0, float& q1, float q2, const Params& params) noexcept {
+    const float alpha = normalize(params.alpha);
+    const float beta = normalize(params.beta);
+    const float c0 = normalize(params.c0);
+    const float c1 = normalize(params.c1);
 
-    const float* sp2 = dstp - 3 * stride;
-    float* VS_RESTRICT sp1 = dstp - 2 * stride;
-    float* VS_RESTRICT sp0 = dstp - stride;
-    float* VS_RESTRICT sq0 = dstp;
-    float* VS_RESTRICT sq1 = dstp + stride;
-    const float* sq2 = dstp + 2 * stride;
+    if (std::abs(p0 - q0) < alpha && std::abs(p1 - p0) < beta && std::abs(q0 - q1) < beta) {
+        const float ap = std::abs(p2 - p0);
+        const float aq = std::abs(q2 - q0);
 
-    for (int i = 0; i < 4; i++) {
-        if (std::abs(sp0[i] - sq0[i]) < alpha && std::abs(sp1[i] - sp0[i]) < beta && std::abs(sq0[i] - sq1[i]) < beta) {
-            const float ap = std::abs(sp2[i] - sp0[i]);
-            const float aq = std::abs(sq2[i] - sq0[i]);
+        float c = c0;
+        if (ap < beta)
+            c += c1;
+        if (aq < beta)
+            c += c1;
 
-            float c = c0;
-            if (ap < beta)
-                c += c1;
-            if (aq < beta)
-                c += c1;
+        const float avg = (p0 + q0) * 0.5f;
+        const float delta = std::clamp(((q0 - p0) * 4.0f + p1 - q1) * 0.125f, -c, c);
+        const float deltap1 = std::clamp((p2 + avg - p1 * 2.0f) * 0.5f, -c0, c0);
+        const float deltaq1 = std::clamp((q2 + avg - q1 * 2.0f) * 0.5f, -c0, c0);
 
-            const float avg = (sp0[i] + sq0[i]) * 0.5f;
-            const float delta = std::clamp(((sq0[i] - sp0[i]) * 4.0f + sp1[i] - sq1[i]) * 0.125f, -c, c);
-            const float deltap1 = std::clamp((sp2[i] + avg - sp1[i] * 2.0f) * 0.5f, -c0, c0);
-            const float deltaq1 = std::clamp((sq2[i] + avg - sq1[i] * 2.0f) * 0.5f, -c0, c0);
-
-            sp0[i] += delta;
-            sq0[i] -= delta;
-            if (ap < beta)
-                sp1[i] += deltap1;
-            if (aq < beta)
-                sq1[i] += deltaq1;
-        }
+        p0 += delta;
+        q0 -= delta;
+        if (ap < beta)
+            p1 += deltap1;
+        if (aq < beta)
+            q1 += deltaq1;
     }
 }
 
-template<typename pixel_t>
-static inline void deblockVerEdge(pixel_t* VS_RESTRICT dstp, const ptrdiff_t stride, const DeblockData* VS_RESTRICT d) noexcept {
-    const int alpha = d->alpha;
-    const int beta = d->beta;
-    const int c0 = d->c0;
-    const int c1 = d->c1;
-
-    for (int i = 0; i < 4; i++) {
-        if (std::abs(dstp[0] - dstp[-1]) < alpha && std::abs(dstp[1] - dstp[0]) < beta && std::abs(dstp[-1] - dstp[-2]) < beta) {
-            const int aq = std::abs(dstp[2] - dstp[0]);
-            const int ap = std::abs(dstp[-3] - dstp[-1]);
-
-            int c = c0;
-            if (ap < beta)
-                c += c1;
-            if (aq < beta)
-                c += c1;
-
-            const int avg = (dstp[0] + dstp[-1] + 1) >> 1;
-            const int delta = std::clamp((((dstp[0] - dstp[-1]) << 2) + dstp[-2] - dstp[1] + 4) >> 3, -c, c);
-            const int deltaq1 = std::clamp((dstp[2] + avg - (dstp[1] << 1)) >> 1, -c0, c0);
-            const int deltap1 = std::clamp((dstp[-3] + avg - (dstp[-2] << 1)) >> 1, -c0, c0);
-
-            dstp[0] = std::clamp(dstp[0] - delta, 0, d->peak);
-            dstp[-1] = std::clamp(dstp[-1] + delta, 0, d->peak);
-            if (aq < beta)
-                dstp[1] = std::clamp(dstp[1] + deltaq1, 0, d->peak);
-            if (ap < beta)
-                dstp[-2] = std::clamp(dstp[-2] + deltap1, 0, d->peak);
-        }
-
-        dstp += stride;
+template<Sample T>
+inline void deblockHorEdge(const PlaneView<T>& plane, int x, int y, const Params& params) noexcept {
+    const auto edge = plane.subview(x, y - 3);
+    // Clang's full unroll of this loop slows the float path down.
+    if constexpr (std::floating_point<T>) {
+#pragma GCC unroll 1
+        for (int i = 0; i < 4; i++)
+            deblockCore(edge(i, 0), edge(i, 1), edge(i, 2), edge(i, 3), edge(i, 4), edge(i, 5), params);
+    } else {
+        for (int i = 0; i < 4; i++)
+            deblockCore(edge(i, 0), edge(i, 1), edge(i, 2), edge(i, 3), edge(i, 4), edge(i, 5), params);
     }
 }
 
-template<>
-inline void deblockVerEdge(float* VS_RESTRICT dstp, const ptrdiff_t stride, const DeblockData* VS_RESTRICT d) noexcept {
-    const float alpha = d->alphaF;
-    const float beta = d->betaF;
-    const float c0 = d->c0F;
-    const float c1 = d->c1F;
-
-    for (int i = 0; i < 4; i++) {
-        if (std::abs(dstp[0] - dstp[-1]) < alpha && std::abs(dstp[1] - dstp[0]) < beta && std::abs(dstp[-1] - dstp[-2]) < beta) {
-            const float aq = std::abs(dstp[2] - dstp[0]);
-            const float ap = std::abs(dstp[-3] - dstp[-1]);
-
-            float c = c0;
-            if (ap < beta)
-                c += c1;
-            if (aq < beta)
-                c += c1;
-
-            const float avg = (dstp[0] + dstp[-1]) * 0.5f;
-            const float delta = std::clamp(((dstp[0] - dstp[-1]) * 4.0f + dstp[-2] - dstp[1]) * 0.125f, -c, c);
-            const float deltaq1 = std::clamp((dstp[2] + avg - dstp[1] * 2.0f) * 0.5f, -c0, c0);
-            const float deltap1 = std::clamp((dstp[-3] + avg - dstp[-2] * 2.0f) * 0.5f, -c0, c0);
-
-            dstp[0] -= delta;
-            dstp[-1] += delta;
-            if (aq < beta)
-                dstp[1] += deltaq1;
-            if (ap < beta)
-                dstp[-2] += deltap1;
-        }
-
-        dstp += stride;
+template<Sample T>
+inline void deblockVerEdge(const PlaneView<T>& plane, int x, int y, const Params& params) noexcept {
+    const auto edge = plane.subview(x - 3, y);
+    // Clang's full unroll of this loop slows the float path down.
+    if constexpr (std::floating_point<T>) {
+#pragma GCC unroll 1
+        for (int j = 0; j < 4; j++)
+            deblockCore(edge(0, j), edge(1, j), edge(2, j), edge(3, j), edge(4, j), edge(5, j), params);
+    } else {
+        for (int j = 0; j < 4; j++)
+            deblockCore(edge(0, j), edge(1, j), edge(2, j), edge(3, j), edge(4, j), edge(5, j), params);
     }
 }
 
-template<typename pixel_t>
-static void filterC(VSFrame* dst, const DeblockData* VS_RESTRICT d, const VSAPI* vsapi) noexcept {
-    for (int plane = 0; plane < d->vi->format.numPlanes; plane++) {
-        if (d->process[plane]) {
-            const int width = d->width[plane];
-            const int height = d->height[plane];
-            if (!height)
-                continue;
-
-            const ptrdiff_t stride = vsapi->getStride(dst, plane) / sizeof(pixel_t);
-            pixel_t* VS_RESTRICT dstp = reinterpret_cast<pixel_t*>(vsapi->getWritePtr(dst, plane));
-
-            for (int x = 4; x < width; x += 4)
-                deblockVerEdge(dstp + x, stride, d);
-
-            dstp += 4 * stride;
-
-            for (int y = 4; y < height; y += 4) {
-                deblockHorEdge(dstp, stride, d);
-
-                for (int x = 4; x < width; x += 4) {
-                    deblockHorEdge(dstp + x, stride, d);
-                    deblockVerEdge(dstp + x, stride, d);
-                }
-
-                dstp += 4 * stride;
-            }
-        }
-    }
+template<Sample T>
+void filterC(VSFrame* dst, const DeblockData& d, const VSAPI* vsapi) noexcept {
+    filterPlanes<T, deblockHorEdge<T>, deblockVerEdge<T>>(dst, d, vsapi);
 }
 
-static const VSFrame* VS_CC deblockGetFrame(int n, int activationReason, void* instanceData, [[maybe_unused]] void** frameData, VSFrameContext* frameCtx,
-                                            VSCore* core, const VSAPI* vsapi) {
-    auto d = static_cast<const DeblockData*>(instanceData);
+template<Sample T>
+Filter* filterFor([[maybe_unused]] bool sse4) noexcept {
+#ifdef DEBLOCK_X86
+    if (sse4)
+        return filterSSE4<T>;
+#endif
+    return filterC<T>;
+}
 
-    if (activationReason == arInitial) {
-        vsapi->requestFrameFilter(n, d->node, frameCtx);
-    } else if (activationReason == arAllFramesReady) {
-        const VSFrame* src = vsapi->getFrameFilter(n, d->node, frameCtx);
-        VSFrame* dst = vsapi->copyFrame(src, core);
+NodePtr invoke(VSCore* core, const VSAPI* vsapi, const char* pluginID, const char* function, const VSMap* args) {
+    const MapPtr ret{vsapi->invoke(vsapi->getPluginByID(pluginID, core), function, args), VSFree{vsapi}};
+    if (const char* error = vsapi->mapGetError(ret.get()))
+        throw std::runtime_error{error};
+    return NodePtr{vsapi->mapGetNode(ret.get(), "clip", 0, nullptr), VSFree{vsapi}};
+}
 
-        d->filter(dst, d, vsapi);
+const VSFrame* VS_CC deblockGetFrame(int n, int activationReason, void* instanceData, void**, VSFrameContext* frameCtx, VSCore* core,
+                                     const VSAPI* vsapi) noexcept {
+    const auto* d = static_cast<const DeblockData*>(instanceData);
 
-        vsapi->freeFrame(src);
+    switch (activationReason) {
+    case arInitial:
+        vsapi->requestFrameFilter(n, d->node.get(), frameCtx);
+        break;
+    case arAllFramesReady: {
+        const FramePtr src{vsapi->getFrameFilter(n, d->node.get(), frameCtx), VSFree{vsapi}};
+        VSFrame* dst = vsapi->copyFrame(src.get(), core);
+
+        d->filter(dst, *d, vsapi);
+
         return dst;
+    }
+    default:
+        break;
     }
 
     return nullptr;
 }
 
-static void VS_CC deblockFree(void* instanceData, [[maybe_unused]] VSCore* core, const VSAPI* vsapi) {
-    auto d = static_cast<DeblockData*>(instanceData);
-    vsapi->freeNode(d->node);
-    delete d;
+void VS_CC deblockFree(void* instanceData, VSCore*, const VSAPI*) noexcept {
+    delete static_cast<DeblockData*>(instanceData);
 }
 
-static void VS_CC deblockCreate(const VSMap* in, VSMap* out, [[maybe_unused]] void* userData, VSCore* core, const VSAPI* vsapi) {
-    auto d = std::make_unique<DeblockData>();
+std::array<bool, 3> selectPlanes(const VSMap* in, int numPlanes, const VSAPI* vsapi) {
+    const int numPlaneArgs = vsapi->mapNumElements(in, "planes");
 
-    d->node = vsapi->mapGetNode(in, "clip", 0, nullptr);
-    d->vi = vsapi->getVideoInfo(d->node);
+    std::array<bool, 3> process{};
+    process.fill(numPlaneArgs <= 0);
 
-    const int padWidth = (d->vi->width & 7) ? 8 - d->vi->width % 8 : 0;
-    const int padHeight = (d->vi->height & 7) ? 8 - d->vi->height % 8 : 0;
+    for (int i = 0; i < numPlaneArgs; i++) {
+        const int plane = vsapi->mapGetIntSaturated(in, "planes", i, nullptr);
 
-    try {
-        int err;
+        if (plane < 0 || plane >= numPlanes)
+            throw std::runtime_error{"plane index out of range"};
 
-        if (!vsh::isConstantVideoFormat(d->vi) ||
-            (d->vi->format.sampleType == stInteger && d->vi->format.bitsPerSample > 16) ||
-            (d->vi->format.sampleType == stFloat && d->vi->format.bitsPerSample != 32))
-            throw "only 8-16 bit integer and 32 bit float with constant format and dimensions supported"s;
+        if (process.at(plane))
+            throw std::runtime_error{"plane specified twice"};
 
-        int quant = vsapi->mapGetIntSaturated(in, "quant", 0, &err);
-        if (err)
-            quant = 25;
+        process.at(plane) = true;
+    }
 
-        int aOffset = vsapi->mapGetIntSaturated(in, "aoffset", 0, &err);
+    return process;
+}
 
-        int bOffset = vsapi->mapGetIntSaturated(in, "boffset", 0, &err);
+Params makeParams(const VSMap* in, const VSVideoFormat& format, const VSAPI* vsapi) {
+    int err{};
+    const int quantArg = vsapi->mapGetIntSaturated(in, "quant", 0, &err);
+    const int quant = err ? quantDefault : quantArg;
 
-        const int num_planes = vsapi->mapNumElements(in, "planes");
+    if (quant < 0 || quant > quantMax)
+        throw std::runtime_error{"quant must be an integer in [0, " + std::to_string(quantMax) + "]"};
 
-        for (int i = 0; i < 3; i++)
-            d->process[i] = (num_planes <= 0);
+    const int aOffset = vsapi->mapGetIntSaturated(in, "aoffset", 0, &err);
+    const int bOffset = vsapi->mapGetIntSaturated(in, "boffset", 0, &err);
+    const int aIndex = quant + std::clamp(aOffset, -quant, quantMax - quant);
+    const int bIndex = quant + std::clamp(bOffset, -quant, quantMax - quant);
+    const bool isInteger = format.sampleType == stInteger;
+    const int scale = isInteger ? 1 << (format.bitsPerSample - std::numeric_limits<std::uint8_t>::digits) : 1;
 
-        for (int i = 0; i < num_planes; i++) {
-            const int plane = vsapi->mapGetIntSaturated(in, "planes", i, nullptr);
+    return {
+        .alpha = alphas.at(aIndex) * scale,
+        .beta = betas.at(bIndex) * scale,
+        .c0 = cs.at(aIndex) * scale,
+        .c1 = scale,
+        .peak = isInteger ? (1 << format.bitsPerSample) - 1 : 0,
+    };
+}
 
-            if (plane < 0 || plane >= d->vi->format.numPlanes)
-                throw "plane index out of range"s;
+Filter* selectFilter(const VSMap* in, int bytesPerSample, const VSAPI* vsapi) {
+    int err{};
+    const int optArg = vsapi->mapGetIntSaturated(in, "opt", 0, &err);
 
-            if (d->process[plane])
-                throw "plane specified twice"s;
+    if (optArg < 0 || optArg > 2)
+        throw std::runtime_error{"opt must be an integer in [0, 2]"};
 
-            d->process[plane] = true;
-        }
-
-        const int opt = vsapi->mapGetIntSaturated(in, "opt", 0, &err);
-
-        if (quant < 0 || quant > QUANT_MAX)
-            throw "quant must be between 0 and " + std::to_string(QUANT_MAX) + " (inclusive)";
-
-        if (opt < 0 || opt > 2)
-            throw "opt must be 0, 1, or 2"s;
-
-        aOffset = std::clamp(aOffset, -quant, QUANT_MAX - quant);
-        bOffset = std::clamp(bOffset, -quant, QUANT_MAX - quant);
-        const int aIndex = std::clamp(quant + aOffset, 0, QUANT_MAX);
-        const int bIndex = std::clamp(quant + bOffset, 0, QUANT_MAX);
-        d->alpha = alphas[aIndex];
-        d->beta = betas[bIndex];
-        d->c0 = cs[aIndex];
-
-        if (d->vi->format.bytesPerSample == 1)
-            d->filter = filterC<uint8_t>;
-        else if (d->vi->format.bytesPerSample == 2)
-            d->filter = filterC<uint16_t>;
-        else
-            d->filter = filterC<float>;
+    const auto opt = static_cast<Opt>(optArg);
 
 #ifdef DEBLOCK_X86
-        static const int iset = instrset_detect();
-        if (opt == 2 && iset < 6)
-            throw "opt selects an instruction set that the CPU does not support"s;
-
-        if ((opt == 0 && iset >= 6) || opt == 2) {
-            if (d->vi->format.bytesPerSample == 1)
-                d->filter = filterSSE4<uint8_t>;
-            else if (d->vi->format.bytesPerSample == 2)
-                d->filter = filterSSE4<uint16_t>;
-            else
-                d->filter = filterSSE4<float>;
-        }
+    constexpr int sse42Level = 6;
+    static const bool sse42 = instrset_detect() >= sse42Level;
 #else
-        if (opt == 2)
-            throw "opt selects an instruction set that the CPU does not support"s;
+    constexpr bool sse42 = false;
 #endif
+    if (opt == Opt::sse42 && !sse42)
+        throw std::runtime_error{"opt selects an instruction set that the CPU does not support"};
 
-        if (d->vi->format.sampleType == stInteger) {
-            d->peak = (1 << d->vi->format.bitsPerSample) - 1;
-            const int scale = 1 << (d->vi->format.bitsPerSample - 8);
-            d->alpha *= scale;
-            d->beta *= scale;
-            d->c0 *= scale;
-            d->c1 = scale;
-        } else {
-            d->alphaF = d->alpha / 255.0f;
-            d->betaF = d->beta / 255.0f;
-            d->c0F = d->c0 / 255.0f;
-            d->c1F = 1.0f / 255.0f;
-        }
+    const bool useSSE4 = opt == Opt::sse42 || (opt == Opt::autoDetect && sse42);
 
-        for (int plane = 0; plane < d->vi->format.numPlanes; plane++) {
-            const int ssW = plane ? d->vi->format.subSamplingW : 0;
-            const int ssH = plane ? d->vi->format.subSamplingH : 0;
-            d->width[plane] = std::min(d->vi->width >> ssW, ((d->vi->width + padWidth) >> ssW) & ~3);
-            d->height[plane] = std::min(d->vi->height >> ssH, ((d->vi->height + padHeight) >> ssH) & ~3);
-        }
-
-        if (padWidth || padHeight) {
-            if (d->vi->format.subSamplingW > 2 || d->vi->format.subSamplingH > 2)
-                throw "subsampling greater than 4x requires mod 8 width and height"s;
-
-            VSMap* args = vsapi->createMap();
-            vsapi->mapConsumeNode(args, "clip", d->node, maReplace);
-
-            VSMap* ret = vsapi->invoke(vsapi->getPluginByID(VSH_STD_PLUGIN_ID, core), "RemoveFrameProps", args);
-            if (vsapi->mapGetError(ret)) {
-                vsapi->mapSetError(out, vsapi->mapGetError(ret));
-                vsapi->freeMap(args);
-                vsapi->freeMap(ret);
-                return;
-            }
-
-            d->node = vsapi->mapGetNode(ret, "clip", 0, nullptr);
-            vsapi->clearMap(args);
-            vsapi->freeMap(ret);
-
-            vsapi->mapConsumeNode(args, "clip", d->node, maReplace);
-            vsapi->mapSetInt(args, "width", d->vi->width + padWidth, maReplace);
-            vsapi->mapSetInt(args, "height", d->vi->height + padHeight, maReplace);
-            vsapi->mapSetFloat(args, "src_width", d->vi->width + padWidth, maReplace);
-            vsapi->mapSetFloat(args, "src_height", d->vi->height + padHeight, maReplace);
-
-            ret = vsapi->invoke(vsapi->getPluginByID(VSH_RESIZE_PLUGIN_ID, core), "Point", args);
-            if (vsapi->mapGetError(ret)) {
-                vsapi->mapSetError(out, vsapi->mapGetError(ret));
-                vsapi->freeMap(args);
-                vsapi->freeMap(ret);
-                return;
-            }
-
-            d->node = vsapi->mapGetNode(ret, "clip", 0, nullptr);
-            d->vi = vsapi->getVideoInfo(d->node);
-            vsapi->freeMap(args);
-            vsapi->freeMap(ret);
-        }
-    } catch (const std::string& error) {
-        vsapi->mapSetError(out, ("Deblock: " + error).c_str());
-        vsapi->freeNode(d->node);
-        return;
-    }
-
-    VSFilterDependency deps[] = { {d->node, rpStrictSpatial} };
-    vsapi->createVideoFilter(out, "Deblock", d->vi, deblockGetFrame, deblockFree, fmParallel, deps, 1, d.get(), core);
-    d.release();
-
-    if (padWidth || padHeight) {
-        VSNode* node = vsapi->mapGetNode(out, "clip", 0, nullptr);
-        vsapi->clearMap(out);
-
-        VSMap* args = vsapi->createMap();
-        vsapi->mapConsumeNode(args, "clip", node, maReplace);
-        vsapi->mapSetInt(args, "right", padWidth, maReplace);
-        vsapi->mapSetInt(args, "bottom", padHeight, maReplace);
-
-        VSMap* ret = vsapi->invoke(vsapi->getPluginByID(VSH_STD_PLUGIN_ID, core), "Crop", args);
-        if (vsapi->mapGetError(ret)) {
-            vsapi->mapSetError(out, vsapi->mapGetError(ret));
-            vsapi->freeMap(args);
-            vsapi->freeMap(ret);
-            return;
-        }
-
-        node = vsapi->mapGetNode(ret, "clip", 0, nullptr);
-        vsapi->clearMap(args);
-        vsapi->freeMap(ret);
-
-        vsapi->mapConsumeNode(args, "clip", node, maReplace);
-        vsapi->mapConsumeNode(args, "prop_src", vsapi->mapGetNode(in, "clip", 0, nullptr), maReplace);
-
-        ret = vsapi->invoke(vsapi->getPluginByID(VSH_STD_PLUGIN_ID, core), "CopyFrameProps", args);
-        if (vsapi->mapGetError(ret)) {
-            vsapi->mapSetError(out, vsapi->mapGetError(ret));
-            vsapi->freeMap(args);
-            vsapi->freeMap(ret);
-            return;
-        }
-
-        node = vsapi->mapGetNode(ret, "clip", 0, nullptr);
-        vsapi->freeMap(args);
-        vsapi->freeMap(ret);
-        vsapi->mapConsumeNode(out, "clip", node, maReplace);
+    switch (bytesPerSample) {
+    case 1:
+        return filterFor<std::uint8_t>(useSSE4);
+    case 2:
+        return filterFor<std::uint16_t>(useSSE4);
+    default:
+        return filterFor<float>(useSSE4);
     }
 }
 
-//////////////////////////////////////////
-// Init
+NodePtr pad(NodePtr node, int width, int height, VSCore* core, const VSAPI* vsapi) {
+    const MapPtr args{vsapi->createMap(), VSFree{vsapi}};
+    vsapi->mapSetNode(args.get(), "clip", node.get(), maReplace);
+    node = invoke(core, vsapi, VSH_STD_PLUGIN_ID, "RemoveFrameProps", args.get());
 
-VS_EXTERNAL_API(void) VapourSynthPluginInit2(VSPlugin* plugin, const VSPLUGINAPI* vspapi) {
+    vsapi->mapSetNode(args.get(), "clip", node.get(), maReplace);
+    vsapi->mapSetInt(args.get(), "width", width, maReplace);
+    vsapi->mapSetInt(args.get(), "height", height, maReplace);
+    vsapi->mapSetFloat(args.get(), "src_width", width, maReplace);
+    vsapi->mapSetFloat(args.get(), "src_height", height, maReplace);
+    return invoke(core, vsapi, VSH_RESIZE_PLUGIN_ID, "Point", args.get());
+}
+
+void unpad(const VSMap* in, VSMap* out, int padWidth, int padHeight, VSCore* core, const VSAPI* vsapi) {
+    const MapPtr args{vsapi->createMap(), VSFree{vsapi}};
+    vsapi->mapConsumeNode(args.get(), "clip", vsapi->mapGetNode(out, "clip", 0, nullptr), maReplace);
+    vsapi->clearMap(out);
+    vsapi->mapSetInt(args.get(), "right", padWidth, maReplace);
+    vsapi->mapSetInt(args.get(), "bottom", padHeight, maReplace);
+    const NodePtr cropped = invoke(core, vsapi, VSH_STD_PLUGIN_ID, "Crop", args.get());
+
+    vsapi->clearMap(args.get());
+    vsapi->mapSetNode(args.get(), "clip", cropped.get(), maReplace);
+    vsapi->mapConsumeNode(args.get(), "prop_src", vsapi->mapGetNode(in, "clip", 0, nullptr), maReplace);
+    vsapi->mapConsumeNode(out, "clip", invoke(core, vsapi, VSH_STD_PLUGIN_ID, "CopyFrameProps", args.get()).release(), maReplace);
+}
+
+void VS_CC deblockCreate(const VSMap* in, VSMap* out, void*, VSCore* core, const VSAPI* vsapi) noexcept {
+    try {
+        auto d = std::make_unique<DeblockData>();
+
+        d->node = NodePtr{vsapi->mapGetNode(in, "clip", 0, nullptr), VSFree{vsapi}};
+        const VSVideoInfo* vi = vsapi->getVideoInfo(d->node.get());
+
+        if (!vsh::isConstantVideoFormat(vi) ||
+            (vi->format.sampleType == stInteger && vi->format.bitsPerSample > 16) ||
+            (vi->format.sampleType == stFloat && vi->format.bitsPerSample != 32))
+            throw std::runtime_error{"only 8-16 bit integer and 32 bit float with constant format and dimensions supported"};
+
+        const auto process = selectPlanes(in, vi->format.numPlanes, vsapi);
+        d->params = makeParams(in, vi->format, vsapi);
+        d->filter = selectFilter(in, vi->format.bytesPerSample, vsapi);
+
+        constexpr int padMultiple = 8;
+        const int padWidth = (padMultiple - vi->width % padMultiple) % padMultiple;
+        const int padHeight = (padMultiple - vi->height % padMultiple) % padMultiple;
+
+        for (int plane = 0; plane < vi->format.numPlanes; plane++) {
+            const int ssW = plane ? vi->format.subSamplingW : 0;
+            const int ssH = plane ? vi->format.subSamplingH : 0;
+            const int width = std::min(vi->width >> ssW, ((vi->width + padWidth) >> ssW) & ~3);
+            const int height = std::min(vi->height >> ssH, ((vi->height + padHeight) >> ssH) & ~3);
+
+            if (process.at(plane) && height)
+                d->planes.push_back({plane, width, height});
+        }
+
+        const bool padded = padWidth || padHeight;
+
+        if (padded) {
+            if (vi->format.subSamplingW > 2 || vi->format.subSamplingH > 2)
+                throw std::runtime_error{"subsampling greater than 4x requires mod 8 width and height"};
+
+            d->node = pad(std::move(d->node), vi->width + padWidth, vi->height + padHeight, core, vsapi);
+            vi = vsapi->getVideoInfo(d->node.get());
+        }
+
+        const std::array deps{VSFilterDependency{d->node.get(), rpStrictSpatial}};
+        vsapi->createVideoFilter(out, "Deblock", vi, deblockGetFrame, deblockFree, fmParallel, deps.data(), static_cast<int>(deps.size()), d.release(), core);
+
+        if (padded)
+            unpad(in, out, padWidth, padHeight, core, vsapi);
+    } catch (const std::runtime_error& error) {
+        vsapi->mapSetError(out, ("Deblock: "s + error.what()).c_str());
+    }
+}
+
+} // namespace
+
+VS_EXTERNAL_API(void) VapourSynthPluginInit2(VSPlugin* plugin, const VSPLUGINAPI* vspapi) noexcept {
     vspapi->configPlugin("com.holywu.deblock",
                          "deblock",
                          "Reduces the blockiness of the image using the deblocking filter from h264",
