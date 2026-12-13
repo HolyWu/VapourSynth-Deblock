@@ -300,11 +300,13 @@ Filter* selectFilter(const VSMap* in, int bytesPerSample, const VSAPI* vsapi) {
             return Opt::avx2;
         return level >= sse42Level ? Opt::sse42 : Opt::c;
     }();
+    constexpr auto unsupportedError = "opt selects an instruction set this CPU does not support";
 #else
     constexpr Opt supported = Opt::c;
+    constexpr auto unsupportedError = "opt selects an instruction set this build does not include";
 #endif
     if (opt > supported)
-        throw std::runtime_error{"opt selects an instruction set that the CPU does not support"};
+        throw std::runtime_error{unsupportedError};
 
     if (opt == Opt::autoDetect)
         opt = supported;
