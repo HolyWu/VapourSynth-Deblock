@@ -114,6 +114,9 @@ void filterPlanes(VSFrame* dst, const DeblockData& d, const VSAPI* vsapi) noexce
 #ifdef DEBLOCK_X86
 template<Sample T>
 void filterSSE4(VSFrame* dst, const DeblockData& d, const VSAPI* vsapi) noexcept;
+
+template<Sample T>
+void filterAVX2(VSFrame* dst, const DeblockData& d, const VSAPI* vsapi) noexcept;
 #endif
 
 #endif // DEBLOCK_DEBLOCK_H

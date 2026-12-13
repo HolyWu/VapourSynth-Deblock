@@ -25,6 +25,7 @@ deblock.Deblock(vnode clip[, int quant=25, int aoffset=0, int boffset=0, int[] p
   - 0 = auto detect
   - 1 = use c
   - 2 = use sse4.2
+  - 3 = use avx2
 
 If `quant` + `aoffset` is less than 16, no filtering is performed at all. The same applies to `quant` + `boffset`.
 

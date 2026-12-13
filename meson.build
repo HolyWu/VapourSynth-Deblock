@@ -30,11 +30,16 @@ if host_machine.cpu_family() == 'x86_64'
         gnu_symbol_visibility: 'hidden',
     )
 
-    libs += static_library('sse4',
-        files('src/deblock_sse4.cpp'),
-        cpp_args: '-march=x86-64-v2',
-        gnu_symbol_visibility: 'hidden',
-    )
+    foreach name, args : {
+        'sse4': '-march=x86-64-v2',
+        'avx2': '-march=x86-64-v3',
+    }
+        libs += static_library(name,
+            files('src/deblock_' + name + '.cpp'),
+            cpp_args: args,
+            gnu_symbol_visibility: 'hidden',
+        )
+    endforeach
 endif
 
 shared_module('deblock',

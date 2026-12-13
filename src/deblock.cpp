@@ -88,7 +88,9 @@ constexpr std::array cs{
     19, 21, 23, 25, 27, 29, 31, 33, 35 // added by Fizick for really strong deblocking :)
 };
 
-enum class Opt { autoDetect, c, sse42 };
+// The instruction sets go in ascending order, so that selectFilter can compare them.
+enum class Opt { autoDetect, c, sse42, avx2 };
+constexpr int optMax = static_cast<int>(Opt::avx2);
 
 using MapPtr = std::unique_ptr<VSMap, VSFree>;
 using FramePtr = std::unique_ptr<const VSFrame, VSFree>;
@@ -188,12 +190,17 @@ void filterC(VSFrame* dst, const DeblockData& d, const VSAPI* vsapi) noexcept {
 }
 
 template<Sample T>
-Filter* filterFor([[maybe_unused]] bool sse4) noexcept {
+Filter* filterFor(Opt opt) noexcept {
+    switch (opt) {
 #ifdef DEBLOCK_X86
-    if (sse4)
+    case Opt::sse42:
         return filterSSE4<T>;
+    case Opt::avx2:
+        return filterAVX2<T>;
 #endif
-    return filterC<T>;
+    default:
+        return filterC<T>;
+    }
 }
 
 NodePtr invoke(VSCore* core, const VSAPI* vsapi, const char* pluginID, const char* function, const VSMap* args) {
@@ -279,29 +286,36 @@ Filter* selectFilter(const VSMap* in, int bytesPerSample, const VSAPI* vsapi) {
     int err{};
     const int optArg = vsapi->mapGetIntSaturated(in, "opt", 0, &err);
 
-    if (optArg < 0 || optArg > 2)
-        throw std::runtime_error{"opt must be an integer in [0, 2]"};
+    if (optArg < 0 || optArg > optMax)
+        throw std::runtime_error{"opt must be an integer in [0, " + std::to_string(optMax) + "]"};
 
-    const auto opt = static_cast<Opt>(optArg);
+    auto opt = static_cast<Opt>(optArg);
 
 #ifdef DEBLOCK_X86
-    constexpr int sse42Level = 6;
-    static const bool sse42 = instrset_detect() >= sse42Level;
+    static const Opt supported = [] {
+        constexpr int sse42Level = 6;
+        constexpr int avx2Level = 8;
+        const int level = instrset_detect();
+        if (level >= avx2Level && hasFMA3())
+            return Opt::avx2;
+        return level >= sse42Level ? Opt::sse42 : Opt::c;
+    }();
 #else
-    constexpr bool sse42 = false;
+    constexpr Opt supported = Opt::c;
 #endif
-    if (opt == Opt::sse42 && !sse42)
+    if (opt > supported)
         throw std::runtime_error{"opt selects an instruction set that the CPU does not support"};
 
-    const bool useSSE4 = opt == Opt::sse42 || (opt == Opt::autoDetect && sse42);
+    if (opt == Opt::autoDetect)
+        opt = supported;
 
     switch (bytesPerSample) {
     case 1:
-        return filterFor<std::uint8_t>(useSSE4);
+        return filterFor<std::uint8_t>(opt);
     case 2:
-        return filterFor<std::uint16_t>(useSSE4);
+        return filterFor<std::uint16_t>(opt);
     default:
-        return filterFor<float>(useSSE4);
+        return filterFor<float>(opt);
     }
 }
 
