@@ -118,9 +118,9 @@ inline void deblockCore(T p2, T& p1, T& p0, T& q0, T& q1, T q2, const Params& pa
         p0 = static_cast<T>(std::clamp(p0 + delta, 0, params.peak));
         q0 = static_cast<T>(std::clamp(q0 - delta, 0, params.peak));
         if (ap < beta)
-            p1 = static_cast<T>(std::clamp(p1 + deltap1, 0, params.peak));
+            p1 = static_cast<T>(p1 + deltap1);
         if (aq < beta)
-            q1 = static_cast<T>(std::clamp(q1 + deltaq1, 0, params.peak));
+            q1 = static_cast<T>(q1 + deltaq1);
     }
 }
 
