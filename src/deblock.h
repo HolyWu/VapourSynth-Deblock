@@ -50,6 +50,11 @@ struct DeblockData {
     Filter* filter{};
 };
 
+// The SIMD TUs define VCL_NAMESPACE before including this header, so the linker can't swap in a copy of these helpers built for another instruction set.
+#ifdef VCL_NAMESPACE
+namespace VCL_NAMESPACE {
+#endif
+
 template<Sample T>
 class PlaneView {
 public:
@@ -110,6 +115,10 @@ void filterPlanes(VSFrame* dst, const DeblockData& d, const VSAPI* vsapi) noexce
         }
     }
 }
+
+#ifdef VCL_NAMESPACE
+} // namespace VCL_NAMESPACE
+#endif
 
 #ifdef DEBLOCK_X86
 template<Sample T>

@@ -1,9 +1,8 @@
 #include <concepts>
 #include <cstdint>
 
-#include "deblock.h"
-
 #define VCL_NAMESPACE vcl_sse4
+#include "deblock.h"
 #include "vectorclass/vectorclass.h"
 
 using namespace VCL_NAMESPACE;

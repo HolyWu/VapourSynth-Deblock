@@ -2,9 +2,8 @@
 #include <cstdint>
 #include <type_traits>
 
-#include "deblock.h"
-
 #define VCL_NAMESPACE vcl_avx2
+#include "deblock.h"
 #include "vectorclass/vectorclass.h"
 
 using namespace VCL_NAMESPACE;
