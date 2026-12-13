@@ -358,7 +358,7 @@ void VS_CC deblockCreate(const VSMap* in, VSMap* out, void*, VSCore* core, const
             const int width = std::min(vi->width >> ssW, ((vi->width + padWidth) >> ssW) & ~3);
             const int height = std::min(vi->height >> ssH, ((vi->height + padHeight) >> ssH) & ~3);
 
-            if (process.at(plane) && height)
+            if (process.at(plane) && width && height)
                 d->planes.push_back({plane, width, height});
         }
 
