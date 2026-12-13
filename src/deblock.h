@@ -91,31 +91,6 @@ constexpr float normalize(int threshold) noexcept {
     return static_cast<float>(threshold) / std::numeric_limits<std::uint8_t>::max();
 }
 
-template<Sample T>
-using EdgeFilter = void(const PlaneView<T>& plane, int x, int y, const Params& params) noexcept;
-
-// Filters the edges between whole 4x4 blocks, each block's top edge before its left one, skipping the picture border.
-template<Sample T, EdgeFilter<T>* horEdge, EdgeFilter<T>* verEdge>
-void filterPlanes(VSFrame* dst, const DeblockData& d, const VSAPI* vsapi) noexcept {
-    const Params params = d.params; // A local copy can't be aliased by sample stores.
-
-    for (const auto [index, width, height] : d.planes) {
-        const PlaneView<T> plane{dst, index, vsapi};
-
-        for (int x = 4; x < width; x += 4)
-            verEdge(plane, x, 0, params);
-
-        for (int y = 4; y < height; y += 4) {
-            horEdge(plane, 0, y, params);
-
-            for (int x = 4; x < width; x += 4) {
-                horEdge(plane, x, y, params);
-                verEdge(plane, x, y, params);
-            }
-        }
-    }
-}
-
 #ifdef VCL_NAMESPACE
 } // namespace VCL_NAMESPACE
 #endif

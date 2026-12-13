@@ -184,9 +184,26 @@ inline void deblockVerEdge(const PlaneView<T>& plane, int x, int y, const Params
     }
 }
 
+// Filters the edges between whole 4x4 blocks, each block's top edge before its left one, skipping the picture border.
 template<Sample T>
 void filterC(VSFrame* dst, const DeblockData& d, const VSAPI* vsapi) noexcept {
-    filterPlanes<T, deblockHorEdge<T>, deblockVerEdge<T>>(dst, d, vsapi);
+    const Params params = d.params; // A local copy can't be aliased by sample stores.
+
+    for (const auto [index, width, height] : d.planes) {
+        const PlaneView<T> plane{dst, index, vsapi};
+
+        for (int x = 4; x < width; x += 4)
+            deblockVerEdge(plane, x, 0, params);
+
+        for (int y = 4; y < height; y += 4) {
+            deblockHorEdge(plane, 0, y, params);
+
+            for (int x = 4; x < width; x += 4) {
+                deblockHorEdge(plane, x, y, params);
+                deblockVerEdge(plane, x, y, params);
+            }
+        }
+    }
 }
 
 template<Sample T>
