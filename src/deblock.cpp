@@ -93,7 +93,6 @@ enum class Opt { autoDetect, c, sse42, avx2 };
 constexpr int optMax = static_cast<int>(Opt::avx2);
 
 using MapPtr = std::unique_ptr<VSMap, VSFree>;
-using FramePtr = std::unique_ptr<const VSFrame, VSFree>;
 
 template<std::unsigned_integral T>
 inline void deblockCore(T p2, T& p1, T& p0, T& q0, T& q1, T q2, const Params& params) noexcept {
@@ -371,15 +370,16 @@ void VS_CC deblockCreate(const VSMap* in, VSMap* out, void*, VSCore* core, const
 
         d->node = NodePtr{vsapi->mapGetNode(in, "clip", 0, nullptr), VSFree{vsapi}};
         const VSVideoInfo* vi = vsapi->getVideoInfo(d->node.get());
+        const bool gpu = vsapi->getNodeResidency(d->node.get()) == nrGPU;
 
         if (!vsh::isConstantVideoFormat(vi) ||
             (vi->format.sampleType == stInteger && vi->format.bitsPerSample > 16) ||
-            (vi->format.sampleType == stFloat && vi->format.bitsPerSample != 32))
-            throw std::runtime_error{"only 8-16 bit integer and 32 bit float with constant format and dimensions supported"};
+            (vi->format.sampleType == stFloat && vi->format.bitsPerSample != 32 && !gpu))
+            throw std::runtime_error{gpu ? "only 8-16 bit integer and 16/32 bit float with constant format and dimensions supported"
+                                         : "only 8-16 bit integer and 32 bit float with constant format and dimensions supported"};
 
         const auto process = selectPlanes(in, vi->format.numPlanes, vsapi);
         d->params = makeParams(in, vi->format, vsapi);
-        d->filter = selectFilter(in, vi->format.bytesPerSample, vsapi);
 
         constexpr int padMultiple = 8;
         const int padWidth = (padMultiple - vi->width % padMultiple) % padMultiple;
@@ -394,6 +394,13 @@ void VS_CC deblockCreate(const VSMap* in, VSMap* out, void*, VSCore* core, const
             if (process.at(plane) && width && height)
                 d->planes.push_back({plane, width, height});
         }
+
+        if (gpu) {
+            createVulkanFilter(std::move(d->node), std::move(d->planes), d->params, out, core, vsapi);
+            return;
+        }
+
+        d->filter = selectFilter(in, vi->format.bytesPerSample, vsapi);
 
         const bool padded = padWidth || padHeight;
 
@@ -427,8 +434,8 @@ VS_EXTERNAL_API(void) VapourSynthPluginInit2(VSPlugin* plugin, const VSPLUGINAPI
                          plugin);
 
     vspapi->registerFunction("Deblock",
-                             "clip:vnode;quant:int:opt;aoffset:int:opt;boffset:int:opt;planes:int[]:opt;opt:int:opt;",
-                             "clip:vnode;",
+                             "clip:vnode:all;quant:int:opt;aoffset:int:opt;boffset:int:opt;planes:int[]:opt;opt:int:opt;",
+                             "clip:vnode:all;",
                              deblockCreate,
                              nullptr,
                              plugin);

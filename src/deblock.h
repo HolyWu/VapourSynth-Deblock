@@ -23,6 +23,7 @@ struct VSFree {
 };
 
 using NodePtr = std::unique_ptr<VSNode, VSFree>;
+using FramePtr = std::unique_ptr<const VSFrame, VSFree>;
 
 // In sample units for integer formats; float formats keep the 8-bit values for normalize().
 struct Params {
@@ -102,5 +103,7 @@ void filterSSE4(VSFrame* dst, const DeblockData& d, const VSAPI* vsapi) noexcept
 template<Sample T>
 void filterAVX2(VSFrame* dst, const DeblockData& d, const VSAPI* vsapi) noexcept;
 #endif
+
+void createVulkanFilter(NodePtr node, std::vector<DeblockData::Plane>&& planes, const Params& params, VSMap* out, VSCore* core, const VSAPI* vsapi);
 
 #endif // DEBLOCK_DEBLOCK_H

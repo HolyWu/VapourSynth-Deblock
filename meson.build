@@ -10,13 +10,22 @@ libs = []
 
 py = import('python').find_installation(pure: false)
 
-sources = files('src/deblock.cpp')
+sources = files('src/deblock.cpp', 'src/deblock_vulkan.cpp')
 
 version = meson.project_version().split('.')
+
+vulkan_dep = dependency('vulkan', required: false, version: '>=1.4.304')
+if not (
+    vulkan_dep.found() and
+    meson.get_compiler('cpp').has_header_symbol('vulkan/vulkan_core.h', 'VK_API_VERSION_1_4', dependencies: vulkan_dep)
+)
+    vulkan_dep = subproject('vulkan-headers').get_variable('vulkan_headers_dep')
+endif
 
 add_project_arguments(
     '-DDEBLOCK_VERSION_MAJOR=@0@'.format(version[0].to_int()),
     '-DDEBLOCK_VERSION_MINOR=@0@'.format(version.get(1, '0').to_int()),
+    '-DVS_USE_API_43',
     '-ffp-contract=fast',
     '-fno-math-errno',
     '-fno-trapping-math',
@@ -43,6 +52,7 @@ endif
 
 shared_module('deblock',
     sources,
+    dependencies: vulkan_dep.partial_dependency(compile_args: true, includes: true),
     gnu_symbol_visibility: 'hidden',
     install: true,
     install_dir: py.get_install_dir() / 'vapoursynth/plugins',

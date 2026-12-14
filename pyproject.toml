@@ -1,5 +1,5 @@
 [build-system]
-requires = ["meson>=1.6.0", "meson-python>=0.18.0", "VapourSynth>=74"]
+requires = ["meson>=1.6.0", "meson-python>=0.18.0", "VapourSynth>=82"]
 build-backend = "mesonpy"
 
 [project]
@@ -7,7 +7,7 @@ name = "vapoursynth-deblock"
 description = "Reduces the blockiness of the image using the deblocking filter from h264"
 readme = "README.md"
 requires-python = ">=3.12"
-keywords = ["vapoursynth", "deblock"]
+keywords = ["vapoursynth", "deblock", "vulkan"]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Environment :: Plugins",
@@ -19,7 +19,7 @@ classifiers = [
   "Programming Language :: C++",
   "Topic :: Multimedia :: Video",
 ]
-dependencies = ["VapourSynth>=74"]
+dependencies = ["VapourSynth>=82"]
 dynamic = ["license", "license-files", "version"]
 
 [project.urls]

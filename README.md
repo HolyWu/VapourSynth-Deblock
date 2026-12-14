@@ -11,7 +11,7 @@ Ported from AviSynth plugin http://www.avisynth.nl/users/fizick/mvtools/deblock.
 deblock.Deblock(vnode clip[, int quant=25, int aoffset=0, int boffset=0, int[] planes=[0, 1, 2], int opt=0])
 ```
 
-- clip: Clip to process. 8-16 bit integer and 32 bit float with constant format and dimensions are supported.
+- clip: Clip to process. It can be either CPU or GPU resident, and the output has the same residency. 8-16 bit integer and 32 bit float with constant format and dimensions are supported. A GPU resident clip also supports 16 bit float.
 
 - quant: The higher the quant, the stronger the deblocking. Valid range is 0 ... 60.
 
@@ -21,7 +21,7 @@ deblock.Deblock(vnode clip[, int quant=25, int aoffset=0, int boffset=0, int[] p
 
 - planes: Specifies which planes will be processed. Any unprocessed planes will be simply copied.
 
-- opt: Specifies which cpu optimizations to use.
+- opt: Specifies which cpu optimizations to use. Ignored for a GPU resident clip.
   - 0 = auto detect
   - 1 = use c
   - 2 = use sse4.2
